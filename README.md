@@ -1,5 +1,5 @@
 ## [▶ Launch the interactive demo](https://jayclouse42.github.io/JDE-Production-Optimizer/)
-## [▶ Launch the interactive demo](https://jayclouse42.github.io/color-factory-standalone.html/)
+## [▶ Launch Color Factory](https://jayclouse42.github.io/color-factory-standalone.html/)
 
 # Production Planning Network Flow Optimizer
 
