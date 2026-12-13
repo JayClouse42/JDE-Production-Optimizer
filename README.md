@@ -1,6 +1,6 @@
 ## [▶ Launch the interactive demo](https://jayclouse42.github.io/JDE-Production-Optimizer/)
 ## [▶ Launch Color Factory](https://jayclouse42.github.io/JDE-Production-Optimizer/Color-Factory-Standalone.html)
-
+## [▶ Launch Color Factory.v2](https://jayclouse42.github.io/JDE-Production-Optimizer/Color-Factory-With PO.html)
 # Production Planning Network Flow Optimizer
 
 **A constraint-based planning engine that turns a tangle of orders, inventory, and lead times into an executable production plan — and, crucially, explains *why* every shortfall happens and the single best action to fix it.**
