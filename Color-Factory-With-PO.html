@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Color Factory — Global Optimization Demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#fff;color:#111}
+header{padding:24px 28px 8px}h1{margin:0;font-size:28px}header p{color:#555;max-width:1000px}
+main{padding:12px 28px 40px;max-width:1500px}.grid{display:grid;grid-template-columns:260px 1fr 1fr 300px;gap:22px;align-items:start}
+@media(max-width:1100px){.grid{grid-template-columns:1fr}}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:#666;margin:18px 0 10px}
+.bucket,.node,.order,.po{border:1px solid #ddd;border-radius:12px;padding:12px;margin-bottom:12px}.node{background:#fcfcfc}.po{background:#f0f7ff;border-color:#93c5fd}
+.timeline{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.week{border:1px solid #ddd;border-radius:10px;padding:8px 10px;font-size:13px}.week.po{border-color:#2563eb;background:#e8f0fe}.week.late{background:#eef6ee;border-color:#86c886}
+.rule{border:2px solid #b45309;background:#fffbeb;border-radius:12px;padding:12px;margin-top:10px}
+.bar{height:18px;background:#eee;border-radius:99px;overflow:hidden;margin:8px 0}.fill{height:100%}
+.small{font-size:13px;color:#555}.empty{color:#c00;font-weight:700}.val{font-size:26px;font-weight:800}.poused{color:#1d4ed8;font-weight:700}
+input[type=range]{width:100%;cursor:pointer}input[type=number]{width:64px;padding:6px;border:1px solid #ccc;border-radius:6px}label{font-weight:700;font-size:14px}
+.summary{position:sticky;bottom:0;background:#111;color:#fff;border-radius:14px;padding:16px 20px;display:flex;gap:28px;flex-wrap:wrap;margin-top:20px}.summary b{font-size:22px;display:block}.summary span{color:#bbb;font-size:13px}
+.hint{background:#fff8e1;border:1px solid #ffe08a;padding:12px;border-radius:10px;margin-top:14px}.warn{color:#b00;font-weight:700}
+button{padding:8px 12px;border-radius:8px;border:1px solid #ccc;background:#fff;cursor:pointer}button.primary{background:#111;color:#fff}button.frobozz{background:#24716C;color:#fff;border-color:#24716C;font-weight:700}.compare{border:2px solid #24716C;border-radius:12px;padding:12px;margin-top:12px;background:#E7FAFD}.compare td,.compare th{padding:6px 8px}.compare .win{font-weight:800;color:#24716C}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px 2px;text-align:left;border-bottom:1px solid #eee}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px}.tag.early{background:#fee2e2;color:#991b1b}.tag.late{background:#dcfce7;color:#166534}
+</style></head><body>
+<header><h1>Color Factory — You can't fill everything</h1>
+<p><b>One Green. Two Green orders.</b> There is an order for <b>15 Green</b> in Week 1 and an order for <b>5 Green</b> in Week 5. Same product, same BOM, different clock.</p>
+<div class="rule"><b>The rule:</b> On hand is <b>20</b> of each base color (Blue, Yellow, Red, White). <b>10 more</b> of each are on order and arrive at the start of <b>Week 4</b>. Orders in Weeks 1–3 can only use what is on hand. Orders in Weeks 4–6 can use what is left of on-hand <b>plus</b> the 10 that arrived. <b>No backfill:</b> if the Week 1 Green order ships short, the late arrival never fills it. It stays short forever. <b>Sequencing:</b> an input must be made in an earlier week than the product that eats it. Purple is made Week 3, Violet Week 6. If Violet ran Week 2, Purple would have to run Week 1. <b>Stage 2 claims first:</b> Brown, Lavender, Violet take intermediates <i>before</i> the direct orders. Drag Brown up and it takes Green/Orange away from the Orange order — that order ships short. That is the tradeoff you are choosing. <b>The Week 1 order is for 15 Green.</b> On-hand Blue (20) can only make 10 Green, and the PO's Blue arrives Week 4 — too late. So at most 10 of the 15 ever fill; the other 5 stay short no matter what. The 5 late Green (Week 5) <i>can</i> use the PO Blue. Use all 30 Blue and you get 10 early + 5 late — and the early order still ships 5 short, because replenishment comes late. <b>Ledger:</b> every unit you make either gets claimed by Stage 2, ships to a direct order, or stays on hand as leftover — and you already paid for it either way. Overproducing Stage 1 no longer snaps back; the leftover sits in the <b>Leftover inventory</b> panel with its dollars tied up.</div>
+<div class="timeline"><div class="week">Week 1<br><b>Green</b> — on-hand only</div><div class="week">Week 2<br><b>Orange</b> — on-hand only</div><div class="week">Week 3<br><b>Purple</b> — on-hand only</div><div class="week po">Week 4 — PO ARRIVES (+10 each)<br><b>Brown</b> — on-hand + PO</div><div class="week late">Week 5<br><b>Green</b> + <b>Lavender</b> — on-hand + PO</div><div class="week late">Week 6<br><b>Violet</b> — on-hand + PO</div></div>
+<p><button onclick="resetAll()">Reset</button> <button class="primary" onclick="presetGreedy()">Preset: Greedy — MRP</button> <button class="primary" onclick="presetEven()">Preset: Even Split — round-robin</button> <button class="primary" onclick="presetWeighted()">Preset: Weighted by Demand</button> <button class="frobozz" onclick="presetFrobozzValue()">Frobozz: Max Value</button> <button class="frobozz" onclick="presetFrobozzProfit()">Frobozz: Max Profit</button> <button class="frobozz" onclick="presetFrobozzUnits()">Frobozz: Max Units</button></p>
+<div class="compare" id="compare"></div>
+<p class="small"><b>How it works:</b> Pump base into Stage 1 (Green, Orange, Purple), then Stage 1 into Stage 2 (Brown, Lavender, Violet). Stage 2 claims intermediates FIRST: Brown takes Green/Orange before the Week 1 Green and Orange orders get theirs; Lavender then Violet take Purple before the Purple order. Direct orders get what is left. You pay for <i>all</i> base you pump, even intermediates that go unsold. Stage 2 sliders clamp to the intermediates actually left over — you cannot pump Violet past the Purple left after Lavender. Stage 1 sliders no longer cap at demand — you <i>can</i> overproduce Green/Orange/Purple, and the leftover stays on hand (see Leftover inventory). Stage 2 sliders still cap at the intermediates physically available. Sliders remember what you asked for: drag Brown up first and it snaps to 0, then raise Green/Orange and Brown comes back on its own. Drag order does not matter. <b>To use the PO:</b> pump for a Week 4+ order (Brown, Week 5 Green, Lavender, Violet) past what on-hand (20) covers. Early orders can never touch PO. Each bucket shows "PO used X / 10" — when it is 0, you have not dipped into PO yet.</p></header>
+<main><div class="grid">
+<div><h2>1 — Base buckets + PO</h2><div id="buckets"></div>
+<div class="po"><h3 style="margin:0 0 6px">Purchase Order — arrives start of Week 4</h3>
+<p class="small" style="margin:0 0 8px">10 more units of each base color, on order. Edit the numbers to change the PO.</p>
+<table><tr><th>PO item</th><th>Qty</th></tr><tbody id="poRows"></tbody></table>
+<p class="small"><b>PO rule:</b> the PO can only fill orders in <b>Week 4 or later</b>. It can never fill a Week 1–3 order, and it can never backfill a short Week 1 order. <b>To use it:</b> pump for Brown, Week 5 Green, Lavender, or Violet until a bucket's pumped total passes 20 — the amount past 20 is PO. Press <b>Frobozz: Max Profit</b> to see it happen.</p>
+<button onclick="clearPO()">Clear PO (all 0)</button> <button onclick="defaultPO()">Reset PO to 10 each</button></div>
+<p class="small">Costs: Blue $2 · Yellow $1 · Red $2 · White $1 per unit. PO units cost the same.</p></div>
+<div><h2>2 — Stage 1: mix base</h2><div id="stage1"></div></div>
+<div><h2>3 — Stage 2: mix intermediates</h2><div id="stage2"></div><div class="hint" id="hint"></div></div>
+<div><h2>4 — Orders (in week order)</h2><div id="orders"></div></div>
+</div>
+<div class="compare" id="leftover"></div>
+<div class="summary"><div><span>Fill rate</span><b id="sFill">0 / 43</b></div><div><span>Leftover inventory (cost tied up)</span><b id="sLeft">$0</b></div><div><span>Revenue</span><b id="sRev">$0</b></div><div><span>Base cost</span><b id="sCost">$0</b></div><div><span>Profit = Revenue − Cost</span><b id="sProfit">$0</b></div><div><span>Best profit this session</span><b id="sBest">$0</b></div></div>
+<p class="small" style="margin-top:14px">How to add to GitHub: put this single file in a repo as <code>index.html</code>, push, then Settings → Pages → Deploy from branch. No build, no server, no dependencies.</p>
+</main>
+<script>
+var BASE={Blue:{start:20,cost:2,color:"#2563eb"},Yellow:{start:20,cost:1,color:"#eab308"},Red:{start:20,cost:2,color:"#dc2626"},White:{start:20,cost:1,color:"#94a3b8"}};
+var PO_WEEK=4;
+var ORDERS=[
+ {key:"Green1",name:"Green",week:1,need:15,bom:{Blue:2,Yellow:1,White:1},price:12,pumpKey:"Green",note:"On-hand only. On-hand Blue (20) can make at most 10 Green, so at most 10 of this 15 can fill — the PO arrives Week 4, too late. The other 5 stay short forever. No backfill."},
+ {key:"Orange",name:"Orange",week:2,need:3,bom:{Red:1,Yellow:3},price:8,pumpKey:"Orange",note:"On-hand only."},
+ {key:"Purple",name:"Purple",week:3,need:5,bom:{Red:2,Blue:1},price:14,pumpKey:"Purple",note:"On-hand only."},
+ {key:"Brown",name:"Brown",week:4,need:5,bom:{Blue:2,Red:1,Yellow:4,White:1},price:30,pumpKey:"Brown",note:"PO has arrived. Leftover on-hand + PO. Full base = Green (2B+1Y+1W) + Orange (1R+3Y)."},
+ {key:"Green5",name:"Green",week:5,need:5,bom:{Blue:2,Yellow:1,White:1},price:12,pumpKey:"Green",note:"Leftover on-hand + PO. Same Green, later clock."},
+ {key:"Lavender",name:"Lavender",week:5,need:5,bom:{Blue:1,Red:2,White:1},price:22,pumpKey:"Lavender",note:"Leftover on-hand + PO. Full base = Purple (2R+1B) + 1 White."},
+ {key:"Violet",name:"Violet",week:6,need:5,bom:{Blue:1,Red:4,Yellow:2,White:2},price:30,pumpKey:"Violet",note:"Leftover on-hand + PO. Full base = Purple (2R+1B) + 2R + 2Y + 2W."}
+];
+var NODES=[
+ {key:"Green",name:"Green",bom:{Blue:2,Yellow:1,White:1},price:12,max:20,stage:1,makeWeek:"1 and 5",note:"Made Weeks 1 and 5. Claimed: Brown FIRST, then Week 1 order, then Week 5 order."},
+ {key:"Orange",name:"Orange",bom:{Red:1,Yellow:3},price:8,max:15,stage:1,makeWeek:"2",note:"Made Week 2. Claimed: Brown FIRST, then Orange order."},
+ {key:"Purple",name:"Purple",bom:{Red:2,Blue:1},price:14,max:20,stage:1,makeWeek:"3",note:"Made Week 3. Claimed: Lavender FIRST, then Violet, then Purple order. Purple must be made BEFORE Violet."},
+ {key:"Brown",name:"Brown",bom:{Green:1,Orange:1},price:30,max:10,stage:2,makeWeek:"4",note:"Made Week 4. Claims Green (Week 1) + Orange (Week 2) FIRST — dragging Brown up takes them from the direct orders."},
+ {key:"Lavender",name:"Lavender",bom:{Purple:1,White:1},price:22,max:10,stage:2,makeWeek:"5",note:"Made Week 5. Claims Purple (Week 3) FIRST."},
+ {key:"Violet",name:"Violet",bom:{Purple:1,Red:2,Yellow:2,White:2},price:30,max:10,stage:2,makeWeek:"6",note:"Made Week 6. Claims Purple (Week 3) FIRST, after Lavender. If Violet ran Week 2, Purple would have to run Week 1."}
+];
+var pump={Green:0,Orange:0,Purple:0,Brown:0,Lavender:0,Violet:0};
+var intent={Green:0,Orange:0,Purple:0,Brown:0,Lavender:0,Violet:0};
+var po={Red:10,Blue:10,Yellow:10,White:10};
+var best=-Infinity;
+function el(id){return document.getElementById(id);}
+function availAt(week,b){return BASE[b].start + (week>=PO_WEEK ? po[b] : 0);}
+function compute(){
+  var rem={Green:pump.Green,Orange:pump.Orange,Purple:pump.Purple};
+  var filled={};
+  filled.Brown=Math.min(pump.Brown,5,rem.Green,rem.Orange); rem.Green-=filled.Brown; rem.Orange-=filled.Brown;
+  filled.Lavender=Math.min(pump.Lavender,5,rem.Purple); rem.Purple-=filled.Lavender;
+  filled.Violet=Math.min(pump.Violet,5,rem.Purple); rem.Purple-=filled.Violet;
+  var earlyCapGreen=Math.min.apply(null,Object.keys(ORDERS[0].bom).map(function(b){return Math.floor(BASE[b].start/ORDERS[0].bom[b]);}));
+  filled.Green1=Math.min(15,earlyCapGreen,rem.Green); rem.Green-=filled.Green1;
+  filled.Orange=Math.min(3,rem.Orange); rem.Orange-=filled.Orange;
+  filled.Purple=Math.min(5,rem.Purple); rem.Purple-=filled.Purple;
+  filled.Green5=Math.min(5,rem.Green); rem.Green-=filled.Green5;
+  var cum={Blue:0,Yellow:0,Red:0,White:0};
+  var cumByWeek={};
+  ORDERS.forEach(function(o){
+    for(var b in o.bom) cum[b]+=filled[o.key]*o.bom[b];
+    cumByWeek[o.week]={Blue:cum.Blue,Yellow:cum.Yellow,Red:cum.Red,White:cum.White};
+  });
+  var pumped={Blue:0,Yellow:0,Red:0,White:0};
+  var add=function(bom,n){for(var b in bom) pumped[b]+=bom[b]*n;};
+  add({Blue:2,Yellow:1,White:1},pump.Green);
+  add({Red:1,Yellow:3},pump.Orange);
+  add({Red:2,Blue:1},pump.Purple);
+  pumped.White+=pump.Lavender*1;
+  add({Red:2,Yellow:2,White:2},pump.Violet);
+  var used={Green:filled.Brown+filled.Green1+filled.Green5,Orange:filled.Brown+filled.Orange,Purple:filled.Lavender+filled.Violet+filled.Purple};
+  var alloc={Green:"Brown "+filled.Brown+" · Week 1 Green "+filled.Green1+" · Week 5 Green "+filled.Green5,Orange:"Brown "+filled.Brown+" · Orange order "+filled.Orange,Purple:"Lavender "+filled.Lavender+" · Violet "+filled.Violet+" · Purple order "+filled.Purple};
+  return {filled:filled,cum:cum,cumByWeek:cumByWeek,pumped:pumped,rem:rem,used:used,alloc:alloc};
+}
+function pumpUsesBase(key,b){
+  if(key==="Green") return b==="Blue"||b==="Yellow"||b==="White";
+  if(key==="Orange") return b==="Red"||b==="Yellow";
+  if(key==="Purple") return b==="Red"||b==="Blue";
+  if(key==="Lavender") return b==="White";
+  if(key==="Violet") return b==="Red"||b==="Yellow"||b==="White";
+  return false;
+}
+function clampPump(changed){
+  pump={Green:intent.Green,Orange:intent.Orange,Purple:intent.Purple,Brown:intent.Brown,Lavender:intent.Lavender,Violet:intent.Violet};
+  for(var iter=0;iter<300;iter++){
+    var c=compute(), cut=null;
+    var caps={Brown:Math.min(pump.Green,pump.Orange),Lavender:pump.Purple,Violet:Math.max(0,pump.Purple-pump.Lavender)};
+    var capped=false;
+    for(var ck in caps){ if(pump[ck]>caps[ck]){ pump[ck]=caps[ck]; capped=true; break; } }
+    if(capped) continue;
+    for(var b in BASE){
+      if(c.pumped[b]>BASE[b].start+po[b]){
+        if(changed && pumpUsesBase(changed,b) && pump[changed]>0) cut=changed;
+        else {
+          var order=["Violet","Lavender","Purple","Orange","Green"];
+          for(var i=0;i<order.length;i++){ if(pumpUsesBase(order[i],b) && pump[order[i]]>0){ cut=order[i]; break; } }
+        }
+        break;
+      }
+    }
+    if(!cut){
+      for(var w=1;w<=6;w++){
+        for(var b2 in BASE){
+          if(c.cumByWeek[w] && c.cumByWeek[w][b2]>availAt(w,b2)){
+            for(var j=ORDERS.length-1;j>=0;j--){
+              var o=ORDERS[j];
+              if(o.week===w && c.filled[o.key]>0 && o.bom[b2]>0){
+                if(changed && o.pumpKey===changed && pump[changed]>0) cut=changed;
+                else cut=o.pumpKey;
+                break;
+              }
+            }
+            if(cut) break;
+          }
+        }
+        if(cut) break;
+      }
+    }
+    if(!cut) break;
+    pump[cut]=Math.max(0,pump[cut]-1);
+  }
+}
+function setPump(k,v){ intent[k]=v; clampPump(k); render(); }
+function setPO(b,v){ po[b]=Math.max(0,Math.min(50,v||0)); clampPump(null); render(); }
+function clearPO(){ po={Red:0,Blue:0,Yellow:0,White:0}; clampPump(null); render(); }
+function defaultPO(){ po={Red:10,Blue:10,Yellow:10,White:10}; clampPump(null); render(); }
+function resetAll(){ intent={Green:0,Orange:0,Purple:0,Brown:0,Lavender:0,Violet:0}; po={Red:10,Blue:10,Yellow:10,White:10}; clampPump(null); render(); }
+// Allocation philosophies. +1 filled for an order = +1 of its own product PLUS +1
+// of each intermediate it eats, so a delta never steals from another order —
+// it brings its own intermediates. A delta is kept only if the whole factory
+// stays feasible (base, intermediates, week tranches) and no order loses a unit.
+// The delta is the MINIMAL pump increase that actually raises the target by 1.
+// That matters for Week 5 Green: +1 Green gets absorbed by Week 1 Green (it
+// claims first), so feeding Week 5 Green means pushing Green past Week 1's
+// cap of 10 first — that is Week 5 Green's true marginal cost, and the search
+// below finds it instead of silently giving Week 5 Green 0.
+var ORDER_DELTAS={Green1:{Green:1},Orange:{Orange:1},Purple:{Purple:1},Brown:{Brown:1,Green:1,Orange:1},Green5:{Green:1},Lavender:{Lavender:1,Purple:1},Violet:{Violet:1,Purple:1}};
+var ORDER_CYCLE=["Green1","Orange","Purple","Brown","Green5","Lavender","Violet"];
+function filledOf(pp){
+  var saved={Green:pump.Green,Orange:pump.Orange,Purple:pump.Purple,Brown:pump.Brown,Lavender:pump.Lavender,Violet:pump.Violet};
+  pump={Green:pp.Green,Orange:pp.Orange,Purple:pp.Purple,Brown:pp.Brown,Lavender:pp.Lavender,Violet:pp.Violet};
+  var c=compute();
+  pump=saved;
+  if(pp.Brown>Math.min(pp.Green,pp.Orange)) return null;
+  if(pp.Lavender>pp.Purple) return null;
+  if(pp.Violet>Math.max(0,pp.Purple-pp.Lavender)) return null;
+  for(var b in BASE) if(c.pumped[b]>BASE[b].start+po[b]) return null;
+  for(var w=1;w<=6;w++) for(var b2 in BASE) if(c.cumByWeek[w] && c.cumByWeek[w][b2]>availAt(w,b2)) return null;
+  return c.filled;
+}
+function tryDelta(pp,key){
+  var before=filledOf(pp);
+  if(!before) return null;
+  for(var k=1;k<=25;k++){
+    var cand={Green:pp.Green,Orange:pp.Orange,Purple:pp.Purple,Brown:pp.Brown,Lavender:pp.Lavender,Violet:pp.Violet};
+    for(var d in ORDER_DELTAS[key]) cand[d]+=ORDER_DELTAS[key][d]*k;
+    var after=filledOf(cand);
+    if(!after) break; // more pumps only tighten base, so larger k stays infeasible
+    if(after[key]===before[key]+1){
+      for(var o in after) if(after[o]<before[o]) return null;
+      return cand;
+    }
+    if(after[key]>before[key]+1) return null; // overshoot — should not happen
+    // target did not grow yet (Week 5 Green: Week 1 absorbed it) — try a bigger push
+  }
+  return null;
+}
+function allocateRoundRobin(){
+  var pp={Green:0,Orange:0,Purple:0,Brown:0,Lavender:0,Violet:0};
+  var blocked={};
+  for(var guard=0;guard<500;guard++){
+    var progress=false;
+    for(var i=0;i<ORDER_CYCLE.length;i++){
+      var key=ORDER_CYCLE[i];
+      if(blocked[key]) continue;
+      var nxt=tryDelta(pp,key);
+      if(nxt){ pp=nxt; progress=true; } else blocked[key]=true;
+    }
+    if(!progress) break;
+  }
+  return pp;
+}
+function allocateWeighted(){
+  var pp={Green:0,Orange:0,Purple:0,Brown:0,Lavender:0,Violet:0};
+  var blocked={};
+  var NEED={}; ORDERS.forEach(function(o){ NEED[o.key]=o.need; });
+  for(var guard=0;guard<500;guard++){
+    var filled=filledOf(pp);
+    if(!filled) break;
+    var pick=null, pickRatio=Infinity;
+    for(var i=0;i<ORDER_CYCLE.length;i++){
+      var key=ORDER_CYCLE[i];
+      if(blocked[key]) continue;
+      var ratio=filled[key]/NEED[key];
+      if(ratio<pickRatio){ pickRatio=ratio; pick=key; }
+    }
+    if(!pick) break;
+    var nxt=tryDelta(pp,pick);
+    if(nxt) pp=nxt; else blocked[pick]=true;
+  }
+  return pp;
+}
+function presetGreedy(){ intent={Green:15,Orange:3,Purple:5,Brown:0,Lavender:0,Violet:0}; clampPump(null); render(); }
+function presetEven(){ intent=allocateRoundRobin(); clampPump(null); render(); }
+function presetWeighted(){ intent=allocateWeighted(); clampPump(null); render(); }
+function presetFrobozzValue(){ intent={Green:10,Orange:5,Purple:10,Brown:5,Lavender:5,Violet:2}; clampPump(null); render(); }
+function presetFrobozzProfit(){ intent={Green:10,Orange:5,Purple:10,Brown:5,Lavender:5,Violet:2}; clampPump(null); render(); }
+function presetFrobozzUnits(){ intent={Green:9,Orange:6,Purple:11,Brown:3,Lavender:5,Violet:1}; clampPump(null); render(); }
+function scorePump(pp){
+  var saved={Green:pump.Green,Orange:pump.Orange,Purple:pump.Purple,Brown:pump.Brown,Lavender:pump.Lavender,Violet:pump.Violet};
+  var savedIntent={Green:intent.Green,Orange:intent.Orange,Purple:intent.Purple,Brown:intent.Brown,Lavender:intent.Lavender,Violet:intent.Violet};
+  intent={Green:pp.Green,Orange:pp.Orange,Purple:pp.Purple,Brown:pp.Brown,Lavender:pp.Lavender,Violet:pp.Violet};
+  clampPump(null);
+  var c=compute();
+  var units=0, rev=0;
+  ORDERS.forEach(function(o){ units+=c.filled[o.key]; rev+=c.filled[o.key]*o.price; });
+  var cost=0; for(var b in BASE) cost+=c.pumped[b]*BASE[b].cost;
+  pump=saved; intent=savedIntent;
+  return {filled:c.filled,units:units,rev:rev,cost:cost,profit:rev-cost};
+}
+function renderCompare(currentProfit){
+  var PRESETS={
+    "Greedy — MRP":{Green:15,Orange:3,Purple:5,Brown:0,Lavender:0,Violet:0},
+    "Even Split — round-robin":allocateRoundRobin(),
+    "Weighted by Demand":allocateWeighted(),
+    "Frobozz: Max Value":{Green:10,Orange:5,Purple:10,Brown:5,Lavender:5,Violet:2},
+    "Frobozz: Max Profit":{Green:10,Orange:5,Purple:10,Brown:5,Lavender:5,Violet:2},
+    "Frobozz: Max Units":{Green:9,Orange:6,Purple:11,Brown:3,Lavender:5,Violet:1}
+  };
+  var greedyProfit=scorePump(PRESETS["Greedy — MRP"]).profit;
+  var rows="";
+  for(var name in PRESETS){
+    var sc=scorePump(PRESETS[name]);
+    var isCurrent=JSON.stringify(PRESETS[name])===JSON.stringify(intent);
+    var delta=sc.profit-greedyProfit;
+    var deltaTxt=name==="Greedy — MRP"?"baseline":(delta>=0?"+$"+delta+" vs Greedy":"-$"+Math.abs(delta)+" vs Greedy");
+    rows+="<tr style=\""+(isCurrent?"background:#fff;font-weight:700":"")+"\"><td>"+name+(isCurrent?" — showing":"")+"</td><td>$"+sc.profit+"</td><td>"+sc.units+" / 43</td><td>$"+sc.rev+" - $"+sc.cost+"</td><td class=\"win\">"+deltaTxt+"</td><td>G1 "+sc.filled.Green1+" · O "+sc.filled.Orange+" · P "+sc.filled.Purple+" · B "+sc.filled.Brown+" · G5 "+sc.filled.Green5+" · L "+sc.filled.Lavender+" · V "+sc.filled.Violet+"</td></tr>";
+  }
+  var fro=scorePump(PRESETS["Frobozz: Max Profit"]);
+  el("compare").innerHTML="<b>Compare — same factory, same on-hand (20 each), same PO.</b> Press a preset button to load it. <span class=\"small\">Frobozz beats Greedy by $157 by letting Stage 2 claim intermediates first and late orders use the PO. Without the PO, the best possible profit is $187 — the PO is worth $69. Greedy is MRP: due-date order, no lookahead — early Green eats all the on-hand Blue, so Purple ships 0, but late Green fills 5 / 5 on PO Blue. Even Split gives one unit to each order in turn, round-robin ($201, 18 units). Weighted by Demand gives every order the same fill rate ($212, 21 units). In both fair presets Week 5 Green ships 0: Week 5 Green and Purple are mutually exclusive for on-hand Blue — feeding late Green means pushing Week 1 Green to its cap of 10, which eats all 20 on-hand Blue and leaves Week 3 Purple nothing. Due-date order gives Purple the Blue. Max Value and Max Profit land on the same plan here: the highest-revenue plan is also the cheapest way to get there.</span><table><tr><th>Method</th><th>Profit</th><th>Filled</th><th>Revenue - Cost</th><th>vs Greedy</th><th>Filled G1·O·P·B·G5·L·V</th></tr>"+rows+"</table><div class=\"small\">Your current sliders: profit <b>$"+currentProfit+"</b>. Frobozz advantage right now: <b>$"+(fro.profit-currentProfit)+"</b></div>";
+}
+function nodeCost(nd){
+  if(nd.key==="Green") return 6; if(nd.key==="Orange") return 5; if(nd.key==="Purple") return 6;
+  if(nd.key==="Brown") return 11; if(nd.key==="Lavender") return 7; return 14;
+}
+function nodeUsed(nd,c){
+  return c.used[nd.key]!==undefined?c.used[nd.key]:(nd.key==="Brown"?c.filled.Brown:(nd.key==="Lavender"?c.filled.Lavender:c.filled.Violet));
+}
+function nodeExtra(nd,c){
+  var cost=nodeCost(nd), used=nodeUsed(nd,c), unsold=pump[nd.key]-used;
+  if(nd.stage===1){
+    var claim=nd.key==="Green"?c.filled.Brown:(nd.key==="Orange"?c.filled.Brown:(c.filled.Lavender+c.filled.Violet));
+    var shipped=nd.key==="Green"?(c.filled.Green1+c.filled.Green5):(nd.key==="Orange"?c.filled.Orange:c.filled.Purple);
+    return "<div class=\"small\">Ledger: Made "+pump[nd.key]+" − claimed by Stage 2 "+claim+" − shipped direct "+shipped+" = <b>leftover on hand "+c.rem[nd.key]+"</b> · $"+(cost*c.rem[nd.key])+" tied up</div><div class=\"small\">Goes to: "+c.alloc[nd.key]+"</div><div class=\"small\">No demand cap — overproduce and the leftover sits here.</div>";
+  }
+  return "<div class=\"small\">Ledger: Made "+pump[nd.key]+" − shipped "+c.filled[nd.key]+" (order need 5) = <b>leftover on hand "+unsold+"</b> · $"+(cost*unsold)+" tied up</div><div class=\"small\">Filled "+c.filled[nd.key]+" / 5 · Claims intermediates FIRST</div>";
+}
+function nodeHTML(nd,c){
+  var bomStr=Object.entries(nd.bom).map(function(pair){return pair[1]+" "+pair[0];}).join(" + ");
+  var cost=nodeCost(nd), used=nodeUsed(nd,c), unsold=pump[nd.key]-used;
+  return "<div class=\"node\" id=\"node-"+nd.key+"\"><h3>"+nd.name+"</h3><div class=\"small\"><b>Made in Week "+nd.makeWeek+"</b></div><div class=\"bom\">"+bomStr+" → 1 "+nd.name+"</div><div class=\"cost\">Sells $"+nd.price+" · Base cost $"+cost+" · Profit $"+(nd.price-cost)+" each</div><div class=\"small\">"+nd.note+"</div><label>Pump into "+nd.name+": <span class=\"val\">"+pump[nd.key]+"</span> / "+nd.max+"</label><input id=\"slider-"+nd.key+"\" type=\"range\" min=\"0\" max=\""+nd.max+"\" value=\""+pump[nd.key]+"\" oninput=\"setPump('"+nd.key+"',+this.value)\"><div class=\"madeLine small\">Made "+pump[nd.key]+" · Used by filled orders "+used+" · Unsold "+unsold+" · Costs $"+(cost*pump[nd.key])+"</div><div class=\"extra\">"+nodeExtra(nd,c)+"</div></div>";
+}
+// Sliders are built ONCE. Every render after that only updates the existing
+// <input> element's .value and the text around it — it never replaces the
+// element, so a drag in progress is never destroyed mid-drag. Previously
+// render() rebuilt stage1/stage2 via innerHTML on every oninput, which killed
+// the thumb you were holding and the drag died after one tick.
+var stagesBuilt=false;
+function buildStages(c){
+  if(stagesBuilt) return;
+  stagesBuilt=true;
+  el("stage1").innerHTML=NODES.filter(function(n){return n.stage===1;}).map(function(n){return nodeHTML(n,c);}).join("");
+  el("stage2").innerHTML=NODES.filter(function(n){return n.stage===2;}).map(function(n){return nodeHTML(n,c);}).join("");
+}
+function updateStages(c){
+  NODES.forEach(function(nd){
+    var box=document.getElementById("node-"+nd.key);
+    if(!box) return;
+    var slider=document.getElementById("slider-"+nd.key);
+    var cost=nodeCost(nd), used=nodeUsed(nd,c), unsold=pump[nd.key]-used;
+    var valEl=box.querySelector(".val");
+    if(valEl) valEl.textContent=pump[nd.key];
+    // Setting .value moves the thumb but keeps the element (and the drag)
+    // alive. When the clamp stops this slider, the thumb stops at the limit
+    // instead of snapping back to 0.
+    if(slider) slider.value=pump[nd.key];
+    var made=box.querySelector(".madeLine");
+    if(made) made.innerHTML="Made "+pump[nd.key]+" · Used by filled orders "+used+" · Unsold "+unsold+" · Costs $"+(cost*pump[nd.key]);
+    var extra=box.querySelector(".extra");
+    if(extra) extra.innerHTML=nodeExtra(nd,c);
+  });
+}
+function render(){
+  var c=compute(), left={};
+  for(var b in BASE) left[b]=BASE[b].start+po[b]-c.pumped[b];
+  el("buckets").innerHTML=Object.entries(BASE).map(function(pair){
+    var n=pair[0], v=pair[1]; var avail=v.start+po[n]; var pct=Math.max(0,Math.min(100,left[n]/avail*100));
+    var poUsed=Math.max(0,c.pumped[n]-v.start);
+    var onHandUsed=Math.min(c.pumped[n],v.start);
+    return "<div class=\"bucket\"><div class=\"top\"><span style=\"color:"+v.color+"\">● "+n+"</span><span>"+left[n]+" left</span></div><div class=\"bar\"><div class=\"fill\" style=\"width:"+pct+"%;background:"+v.color+"\"></div></div><div class=\"small\">On hand "+v.start+" + PO "+po[n]+" = "+avail+" · Pumped "+c.pumped[n]+" · Filled orders used "+c.cum[n]+" · Cost $"+v.cost+"/unit</div><div class=\"small\">On-hand used "+onHandUsed+" · <span class=\"poused\">PO used "+poUsed+" / "+po[n]+"</span>"+(poUsed>0?" — this bucket dipped into PO (Weeks 4–6 only)":" — PO untouched: pump a Week 4+ order past 20 to use it")+"</div>"+(left[n]<=0?"<div class=\"empty\">EMPTY</div>":"")+"</div>";
+  }).join("");
+  el("poRows").innerHTML="<tr><td>Red (R)</td><td><input type=\"number\" min=\"0\" max=\"50\" value=\""+po.Red+"\" onchange=\"setPO('Red',+this.value)\"></td></tr><tr><td>Blue (B)</td><td><input type=\"number\" min=\"0\" max=\"50\" value=\""+po.Blue+"\" onchange=\"setPO('Blue',+this.value)\"></td></tr><tr><td>Yellow (Y)</td><td><input type=\"number\" min=\"0\" max=\"50\" value=\""+po.Yellow+"\" onchange=\"setPO('Yellow',+this.value)\"></td></tr><tr><td>White (W)</td><td><input type=\"number\" min=\"0\" max=\"50\" value=\""+po.White+"\" onchange=\"setPO('White',+this.value)\"></td></tr>";
+  buildStages(c);
+  updateStages(c);
+  var units=0, rev=0;
+  ORDERS.forEach(function(o){ units+=c.filled[o.key]; rev+=c.filled[o.key]*o.price; });
+  var cost=0; for(var b in BASE) cost+=c.pumped[b]*BASE[b].cost;
+  var profit=rev-cost; best=Math.max(best,profit);
+  el("orders").innerHTML=ORDERS.map(function(o){
+    var f=c.filled[o.key], pct=Math.round(f/o.need*100);
+    var tag=o.week>=PO_WEEK?"<span class=\"tag late\">Week "+o.week+" — on-hand + PO</span>":"<span class=\"tag early\">Week "+o.week+" — on-hand only</span>";
+    var label=o.key==="Green5"?"Green (Week 5)":(o.key==="Green1"?"Green (Week 1)":o.name);
+    return "<div class=\"order\"><div class=\"row\"><b>"+label+"</b><span>"+f+" / "+o.need+"</span></div><div>"+tag+"</div><div class=\"bar\"><div class=\"fill\" style=\"width:"+pct+"%;background:#16a34a\"></div></div><div class=\"small\">Sells $"+o.price+" each · "+o.note+"</div>"+(f<o.need?"<div class=\"empty\">SHORT BY "+(o.need-f)+"</div>":"<div>✓ FILLED</div>")+"</div>";
+  }).join("");
+  var leftCost=6*c.rem.Green+5*c.rem.Orange+6*c.rem.Purple + 11*(pump.Brown-c.filled.Brown)+7*(pump.Lavender-c.filled.Lavender)+14*(pump.Violet-c.filled.Violet);
+  var leftUnits=c.rem.Green+c.rem.Orange+c.rem.Purple + (pump.Brown-c.filled.Brown)+(pump.Lavender-c.filled.Lavender)+(pump.Violet-c.filled.Violet);
+  el("sFill").textContent=units+" / 43 ("+Math.round(units/33*100)+"%)"; el("sRev").textContent="$"+rev; el("sCost").textContent="$"+cost; el("sProfit").textContent="$"+profit; el("sBest").textContent="$"+best; el("sLeft").textContent="$"+leftCost+" ("+leftUnits+" units)";
+  el("leftover").innerHTML="<b>Leftover inventory — made, paid for, not shipped.</b> <span class=\"small\">Early orders ship short on purpose: the PO (Week 4) lets later orders fill, but anything you made beyond what got claimed or shipped stays on hand. It already cost you base — it is not free stock.</span><table><tr><th>Item</th><th>Made</th><th>Claimed by Stage 2</th><th>Shipped direct</th><th>Leftover on hand</th><th>Cost tied up</th></tr>"
+    +"<tr><td>Green (Stage 1)</td><td>"+pump.Green+"</td><td>"+c.filled.Brown+"</td><td>"+(c.filled.Green1+c.filled.Green5)+"</td><td><b>"+c.rem.Green+"</b></td><td>$"+(6*c.rem.Green)+"</td></tr>"
+    +"<tr><td>Orange (Stage 1)</td><td>"+pump.Orange+"</td><td>"+c.filled.Brown+"</td><td>"+c.filled.Orange+"</td><td><b>"+c.rem.Orange+"</b></td><td>$"+(5*c.rem.Orange)+"</td></tr>"
+    +"<tr><td>Purple (Stage 1)</td><td>"+pump.Purple+"</td><td>"+(c.filled.Lavender+c.filled.Violet)+"</td><td>"+c.filled.Purple+"</td><td><b>"+c.rem.Purple+"</b></td><td>$"+(6*c.rem.Purple)+"</td></tr>"
+    +"<tr><td>Brown (Stage 2)</td><td>"+pump.Brown+"</td><td>—</td><td>"+c.filled.Brown+" / 5</td><td><b>"+(pump.Brown-c.filled.Brown)+"</b></td><td>$"+(11*(pump.Brown-c.filled.Brown))+"</td></tr>"
+    +"<tr><td>Lavender (Stage 2)</td><td>"+pump.Lavender+"</td><td>—</td><td>"+c.filled.Lavender+" / 5</td><td><b>"+(pump.Lavender-c.filled.Lavender)+"</b></td><td>$"+(7*(pump.Lavender-c.filled.Lavender))+"</td></tr>"
+    +"<tr><td>Violet (Stage 2)</td><td>"+pump.Violet+"</td><td>—</td><td>"+c.filled.Violet+" / 5</td><td><b>"+(pump.Violet-c.filled.Violet)+"</b></td><td>$"+(14*(pump.Violet-c.filled.Violet))+"</td></tr>"
+    +"<tr><td><b>Total leftover</b></td><td></td><td></td><td></td><td><b>"+leftUnits+" units</b></td><td><b>$"+leftCost+"</b></td></tr></table>"
+    +"<div class=\"small\">Base left (not pumped): Blue "+left.Blue+", Yellow "+left.Yellow+", Red "+left.Red+", White "+left.White+" — base you never pumped is the only thing that is still free. Once pumped into an intermediate, its cost is sunk even if the intermediate never ships.</div>";
+  renderCompare(profit);
+  var poTxt="PO used: Blue "+Math.max(0,c.pumped.Blue-20)+" / "+po.Blue+", Yellow "+Math.max(0,c.pumped.Yellow-20)+" / "+po.Yellow+", Red "+Math.max(0,c.pumped.Red-20)+" / "+po.Red+", White "+Math.max(0,c.pumped.White-20)+" / "+po.White+". ";
+  var poHint=(Math.max(0,c.pumped.Blue-20)+Math.max(0,c.pumped.Yellow-20)+Math.max(0,c.pumped.Red-20)+Math.max(0,c.pumped.White-20)===0)?"You have not used any PO yet — your pumps all fit inside on-hand (20). Pump Brown, Week 5 Green, Lavender, or Violet until a bucket passes 20.":"PO is being used — the amount past 20 in each bucket came from the PO, and only Week 4+ orders can spend it.";
+  el("hint").innerHTML="Brown claimed "+c.filled.Brown+" Green + "+c.filled.Brown+" Orange FIRST. Direct orders got what was left: Week 1 Green "+c.filled.Green1+" / 15, Orange "+c.filled.Orange+" / 3, Purple "+c.filled.Purple+" / 5, Week 5 Green "+c.filled.Green5+" / 5. Want more Brown? Raise Orange — the Orange order will stay short, and that is your choice.<br><br>"+poTxt+poHint;
+}
+render();
+</script></body></html>
